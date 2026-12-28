@@ -29,9 +29,6 @@ function getState(owner: LazyRuntimeSkillCommands): LazySkillState {
 
 function loadSkillCommands(owner: LazyRuntimeSkillCommands): Promise<RuntimeSkillCommands> {
   const state = getState(owner)
-  if (state.loaded) {
-    return Promise.resolve(state.loaded)
-  }
   if (!state.loadingPromise) {
     state.loadingPromise = import('./runtime-skill-command-surface')
       .then(({ RuntimeSkillCommands: Ctor }) => {
