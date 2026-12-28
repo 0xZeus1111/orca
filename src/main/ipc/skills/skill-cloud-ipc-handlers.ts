@@ -262,7 +262,7 @@ function registerCloudInstallHandlers(runtime: OrcaRuntimeService): void {
       .strict()
       .parse(value)
     if (!input.environmentId || input.environmentId.startsWith('ssh:')) {
-      return { cancelled: runtime.cancelSharedSkillInstall(input.operationId) }
+      return { cancelled: await runtime.cancelSharedSkillInstall(input.operationId) }
     }
     const transferCancelled = remoteInstallCancellation.cancel(input.operationId)
     if (

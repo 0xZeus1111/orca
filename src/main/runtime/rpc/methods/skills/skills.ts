@@ -211,8 +211,8 @@ export const SKILL_METHODS = [
     share: 'not-shared',
     callers: { phone: 'refused', teammate: 'refused' },
     params: SkillsCancelInstallParams,
-    handler: (params, { runtime }) => ({
-      cancelled: runtime.cancelSharedSkillInstall(params.operationId)
+    handler: async (params, { runtime }) => ({
+      cancelled: await runtime.cancelSharedSkillInstall(params.operationId)
     })
   }),
   defineMethod({

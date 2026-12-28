@@ -181,7 +181,13 @@ export class LazyRuntimeSkillCommands implements RuntimeSkillCommandOwner {
   }
 
   cancelSharedSkillInstall(operationId: string) {
-    return getState(this).loaded?.cancelSharedSkillInstall(operationId) ?? false
+    // Installs waiting on this promise register before the cancellation runs.
+    return (
+      getState(this).loadingPromise?.then(
+        (commands) => commands.cancelSharedSkillInstall(operationId),
+        () => false
+      ) ?? false
+    )
   }
 
   async previewSharedSkillInstallRequest(

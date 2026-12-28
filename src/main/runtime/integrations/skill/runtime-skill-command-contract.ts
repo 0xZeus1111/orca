@@ -108,7 +108,7 @@ export type RuntimeSkillCommandSurface = {
     request: BundledSkillAutoUpdateRequest
   ): Promise<BundledSkillInstallResult>
   getSharedSkillInstallProgress(operationId: string): SkillBundleInstallProgress | null
-  cancelSharedSkillInstall(operationId: string): boolean
+  cancelSharedSkillInstall(operationId: string): boolean | Promise<boolean>
   previewSharedSkillInstallRequest(
     request: SkillInstallPreviewRequest
   ): Promise<SkillInstallPreview>
