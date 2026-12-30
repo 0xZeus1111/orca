@@ -1,0 +1,10 @@
+HOURLY UPDATE  Written before any run. Published hourlies 1.4.329-hourly.202612302026 (OLD) and 1.4.329-hourly.202612302201 (NEW), their real files, real download
+          addresses and the live policy. Own HOME on a CI Mac, project and 12 terminals of 8,000 printed rows (Orca keeps 5,000), one running a loop. Profile opted in. App's own updater, pinned to NEW.
+  Expected, read from the code (the updater fetches NEW's daemon when the app update starts to download):
+  A  OLD on Node, daemon downloaded, "Restart daemon" never pressed; update inside Orca: all terminals are on NEW's Bun service at the FIRST start after the update.
+  B  OLD on Bun; update inside Orca: the same, Bun to Bun, at the first start.
+  A2/B2  the app is replaced by hand (DMG), so NEW's daemon cannot be there: the first start uses NEW's Node service, or keeps OLD's service if no copy is ready in time.
+          If OLD's service was kept, the next start moves to Bun. If NEW's Node service took over, it stays on Node at later starts, until Restart daemon or the next update.
+  Everywhere, judged: same shells, typing works, the loop goes on, full scrollback, exactly one service, no failure marker, no permission prompt, the same permission
+          rows and the same access to Desktop and Documents from a terminal, the service signed as Orca, no process left within 7 min after everything is closed.
+  At which start a move happens is reported as measured; if it differs from "Expected", the expectation was wrong, not the row. One lost shell or line = told at once.
