@@ -139,3 +139,4 @@ async function notarizeHourlyWithMacDaemon({
 }
 
 module.exports = { notarizeHourlyWithMacDaemon, pendingHourlyMacDaemon, warnNoHourlyMacDaemon }
+module.exports.appleTools = appleTools

@@ -59,25 +59,83 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pair" && cd "$RUNNER_TEMP/pair"
           if [[ "$TAG" == *-adhoc.* ]]; then
-            gh release download "$TAG" --repo stablyai/orca-adhoc --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-runtime-proof-helper-$ARCH.tar"
+            gh release download "$TAG" --repo stablyai/orca-adhoc --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-macos-$ARCH.dmg" --pattern "orca-runtime-proof-helper-$ARCH.tar" --pattern "orca-runtime-proof-notary-$ARCH.json"
           else
-            gh release download "$TAG" --repo stablyai/orca --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-daemon-runtime-darwin-$ARCH.zst"
+            gh release download "$TAG" --repo stablyai/orca --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-macos-$ARCH.dmg" --pattern "orca-daemon-runtime-darwin-$ARCH.zst"
             node -e 'const fs=require("node:fs");fs.writeFileSync(process.argv[2],require("node:zlib").zstdDecompressSync(fs.readFileSync(process.argv[1])))' "orca-daemon-runtime-darwin-$ARCH.zst" "orca-runtime-proof-helper-$ARCH.tar"
           fi
           ditto -x -k "Orca-${TAG#v}$SUFFIX" .
           tar -xf "orca-runtime-proof-helper-$ARCH.tar"
-          for app in Orca.app "Orca Agents.app"; do xcrun stapler validate "$app"; done
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/dmg" "orca-macos-$ARCH.dmg"
+          for app in Orca.app dmg/Orca.app "Orca Agents.app"; do xcrun stapler validate "$app"; done
+          hash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+          in_zip=$(hash Orca.app) in_dmg=$(hash dmg/Orca.app) daemon=$(hash "Orca Agents.app")
+          echo "app in zip $in_zip, app in DMG $in_dmg, daemon $daemon"
+          [[ -n "$in_zip" && "$in_zip" == "$in_dmg" && -n "$daemon" ]]
+          if [[ "$TAG" == *-adhoc.* ]]; then
+            jq '{submitted, answer, accepted: .log.status, issues: .log.issues}' "orca-runtime-proof-notary-$ARCH.json"
+            jq -e --arg app "$in_zip" --arg daemon "$daemon" '.submitted == {app: $app, daemon: $daemon} and .answer.status == "Accepted" and ([.log.ticketContents[].cdhash] | contains([$app, $daemon]))' "orca-runtime-proof-notary-$ARCH.json"
+          fi
           echo '127.0.0.1 api.apple-cloudkit.com ocsp.apple.com ocsp2.apple.com' | sudo tee -a /etc/hosts
           sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
           if curl -sS -m 5 https://api.apple-cloudkit.com; then exit 1; fi
-          for app in Orca.app "Orca Agents.app"; do
+          for app in Orca.app dmg/Orca.app "Orca Agents.app"; do
             codesign --verify --deep --strict --verbose=2 -R '=identifier "com.stablyai.orca" and anchor apple generic and certificate leaf[subject.OU] = "6CX3WHS9HZ" and notarized' "$app"
             codesign -dvv "$app" 2>&1 | grep -E 'Identifier|Notarization|CDHash'
           done
       - name: Install and start the daemon with the real app
         run: node config/scripts/runtime-verification/macos-launchd-daemon/run-signed-pair-proof.mjs "$RUNNER_TEMP/pair/Orca.app" "$RUNNER_TEMP/pair/orca-runtime-proof-helper-$ARCH.tar" "${TAG#v}"
+      - uses: ./.github/actions/build-bun-aot-runtime-asset
+        if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
+        with:
+          out-dir: ${{ runner.temp }}/bun-aot-runtime
+      - name: The build's own lines, with a stand-in for Apple that accepts
+        if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 15
+          max_attempts: 2
+          retry_wait_seconds: 5
+          command: ORCA_MAC_ADHOC=1 node config/proof-dry-run.cjs "$RUNNER_TEMP/pair"
+        env:
+          PROOF_DRY_RUN: accept
+          CSC_NAME: '-'
+          ORCA_ADHOC_BUILD_VERSION: 1.4.328-adhoc.20261230000000
+      - name: The build's upload step, with a stand-in for gh
+        if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
+        run: |
+          set -euo pipefail
+          gh() { printf '%s\n' "$@"; }
+          TAG=v0 ADHOC_REPO=none
+          shopt -s nullglob
+          assets=("$RUNNER_TEMP"/bun-aot-runtime/orca-runtime-*)
+          if (( ${#assets[@]} > 0 )); then
+            gh release upload "$TAG" "${assets[@]}" --repo "$ADHOC_REPO" --clobber
+          fi | tee /tmp/uploaded
+          grep -q "orca-runtime-proof-helper-$ARCH.tar" /tmp/uploaded
+          grep -q "orca-runtime-proof-notary-$ARCH.json" /tmp/uploaded
+          jq . "$RUNNER_TEMP/bun-aot-runtime/orca-runtime-proof-notary-$ARCH.json"
+          tar -tf "$RUNNER_TEMP/bun-aot-runtime/orca-runtime-proof-helper-$ARCH.tar"
+          rm -r .build/hourly-mac-daemon
+      - name: The same with a stand-in that rejects; must warn and fail
+        if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
+        id: rejected
+        continue-on-error: true
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 15
+          max_attempts: 2
+          retry_wait_seconds: 5
+          command: ORCA_MAC_ADHOC=1 node config/proof-dry-run.cjs "$RUNNER_TEMP/pair"
+        env:
+          PROOF_DRY_RUN: reject
+          CSC_NAME: '-'
+          ORCA_ADHOC_BUILD_VERSION: 1.4.328-adhoc.20261230000000
+      - name: The rejected build failed
+        if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
+        run: '[[ "${{ steps.rejected.outcome }}" == failure ]]'
   smoke:
-    if: inputs.phase != 'memory' && github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    if: inputs.phase != 'memory'
     timeout-minutes: ${{ contains(fromJSON('["performance","privacy-repeat"]'), inputs.phase) && 180 || 100 }}
     strategy:
       fail-fast: false

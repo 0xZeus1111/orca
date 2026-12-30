@@ -66,8 +66,10 @@ export function quitApp(): void {
   }
 }
 
+if (process.resourcesPath !== resourcesPath) {
+  Object.assign(process, { resourcesPath })
+}
 Object.assign(process, {
-  resourcesPath,
   type: 'browser',
   getSystemVersion: () => run('/usr/bin/sw_vers', ['-productVersion'])
 })
