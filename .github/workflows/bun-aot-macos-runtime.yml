@@ -84,6 +84,7 @@ jobs:
             codesign -dvv "$app" 2>&1 | grep -E 'Identifier|Notarization|CDHash'
           done
       - name: Install and start the daemon with the real app
+        timeout-minutes: 12
         run: node config/scripts/runtime-verification/macos-launchd-daemon/run-signed-pair-proof.mjs "$RUNNER_TEMP/pair/Orca.app" "$RUNNER_TEMP/pair/orca-runtime-proof-helper-$ARCH.tar" "${TAG#v}"
       - uses: ./.github/actions/build-bun-aot-runtime-asset
         if: ${{ !cancelled() && !contains(env.TAG, '-adhoc.') }}
