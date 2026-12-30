@@ -28,10 +28,14 @@ on:
       tag:
         description: Release to check
         type: string
+      arch:
+        description: Chip to check
+        type: string
+        default: arm64
 permissions:
   contents: read
 concurrency:
-  group: bun-aot-macos-runtime-${{ inputs.phase }}-${{ inputs.tag }}-${{ github.event.pull_request.number || github.ref }}
+  group: bun-aot-macos-runtime-${{ inputs.phase }}-${{ inputs.tag }}-${{ inputs.arch }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   signed:
@@ -40,10 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: arm64, os: macos-15 }
-          - { arch: x64, os: macos-15-intel }
-    runs-on: ${{ matrix.os }}
+        arch: ['${{ inputs.arch }}']
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     env:
       ORCA_BACKGROUND_LAUNCH: '1'
       TAG: ${{ inputs.tag }}
