@@ -23,6 +23,7 @@ import {
 import {
   appPath,
   fallbacks,
+  fetchJitHelper,
   freshProfile,
   INSTALLED_VERSION,
   JIT_VERSION,
@@ -37,6 +38,19 @@ import {
   selectRuntime,
   stop
 } from './launchd-proof-app'
+
+async function signedTrust(): Promise<void> {
+  freshProfile('signed-altered')
+  const refusal = await fetchJitHelper('altered').then(
+    () => 'accepted',
+    (error: unknown) =>
+      error instanceof Error && 'code' in error ? String(error.code) : String(error)
+  )
+  check(refusal === 'signature_invalid', `the altered daemon is refused: ${refusal}`)
+  freshProfile('signed-good')
+  await fetchJitHelper('good')
+  check(true, 'the daemon notarized with the app is accepted by the install code')
+}
 
 async function lifecycle(): Promise<void> {
   freshProfile('lifecycle')
@@ -228,6 +242,10 @@ async function main(): Promise<void> {
     await measureColdLaunch('node')
   } else if (phase === 'cold-bun-jit') {
     await measureColdLaunch('bun-jit')
+  } else if (phase === 'signed-trust') {
+    await signedTrust()
+  } else if (phase === 'signed-lifecycle') {
+    await lifecycle()
   } else if (phase === 'trust') {
     await proveTrust()
   } else if (phase === 'delivery') {
