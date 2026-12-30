@@ -25,14 +25,76 @@ on:
         description: 'What to prove; behavior includes privacy'
         type: choice
         options: [behavior, short, cold, privacy, privacy-repeat, performance, memory]
+      tag:
+        description: Release to check
+        type: string
 permissions:
   contents: read
 concurrency:
-  group: bun-aot-macos-runtime-${{ inputs.phase }}-${{ github.event.pull_request.number || github.ref }}
+  group: bun-aot-macos-runtime-${{ inputs.phase }}-${{ inputs.tag }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  signed:
+    if: inputs.phase == 'memory'
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      TAG: ${{ inputs.tag }}
+      ARCH: ${{ matrix.arch }}
+      SUFFIX: ${{ matrix.arch == 'arm64' && '-arm64-mac.zip' || '-mac.zip' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: node
+      - name: Both apps verify, also with Apple's ticket server out of reach
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pair" && cd "$RUNNER_TEMP/pair"
+          if [[ "$TAG" == *-adhoc.* ]]; then
+            gh release download "$TAG" --repo stablyai/orca-adhoc --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-macos-$ARCH.dmg" --pattern "orca-runtime-proof-helper-$ARCH.tar" --pattern "orca-runtime-proof-notary-$ARCH.json"
+          else
+            repo=stablyai/orca; if [[ "$TAG" == *-hourly.* ]]; then repo=stablyai/orca-hourly; fi
+            gh release download "$TAG" --repo "$repo" --pattern "orca-daemon-runtime-darwin-$ARCH.zst.sha256"
+            cat "orca-daemon-runtime-darwin-$ARCH.zst.sha256"
+            gh release download "$TAG" --repo "$repo" --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-macos-$ARCH.dmg" --pattern "orca-daemon-runtime-darwin-$ARCH.zst"
+            node -e 'const fs=require("node:fs");fs.writeFileSync(process.argv[2],require("node:zlib").zstdDecompressSync(fs.readFileSync(process.argv[1])))' "orca-daemon-runtime-darwin-$ARCH.zst" "orca-runtime-proof-helper-$ARCH.tar"
+            head -n 1 "orca-daemon-runtime-darwin-$ARCH.zst.sha256" | shasum -a 256 --check --strict
+          fi
+          ditto -x -k "Orca-${TAG#v}$SUFFIX" .
+          tar -xf "orca-runtime-proof-helper-$ARCH.tar"
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/dmg" "orca-macos-$ARCH.dmg"
+          for app in Orca.app dmg/Orca.app "Orca Agents.app"; do xcrun stapler validate "$app"; done
+          hash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+          in_zip=$(hash Orca.app) in_dmg=$(hash dmg/Orca.app) daemon=$(hash "Orca Agents.app")
+          echo "app in zip $in_zip, app in DMG $in_dmg, daemon $daemon"
+          [[ -n "$in_zip" && "$in_zip" == "$in_dmg" && -n "$daemon" ]]
+          if [[ "$TAG" == *-adhoc.* ]]; then
+            jq '{submitted, answer, accepted: .log.status, issues: .log.issues}' "orca-runtime-proof-notary-$ARCH.json"
+            jq -e --arg app "$in_zip" --arg daemon "$daemon" '.submitted == {app: $app, daemon: $daemon} and .answer.status == "Accepted" and ([.log.ticketContents[].cdhash] | contains([$app, $daemon]))' "orca-runtime-proof-notary-$ARCH.json"
+          fi
+          echo '127.0.0.1 api.apple-cloudkit.com ocsp.apple.com ocsp2.apple.com' | sudo tee -a /etc/hosts
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
+          if curl -sS -m 5 https://api.apple-cloudkit.com; then exit 1; fi
+          for app in Orca.app dmg/Orca.app "Orca Agents.app"; do
+            codesign --verify --deep --strict --verbose=2 -R '=identifier "com.stablyai.orca" and anchor apple generic and certificate leaf[subject.OU] = "6CX3WHS9HZ" and notarized' "$app"
+            codesign -dvv "$app" 2>&1 | grep -E 'Identifier|Notarization|CDHash'
+          done
+      - name: Install and start the daemon with the real app
+        timeout-minutes: 12
+        run: node config/scripts/runtime-verification/macos-launchd-daemon/run-signed-pair-proof.mjs "$RUNNER_TEMP/pair/Orca.app" "$RUNNER_TEMP/pair/orca-runtime-proof-helper-$ARCH.tar" "${TAG#v}"
   smoke:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    if: inputs.phase != 'memory'
     timeout-minutes: ${{ contains(fromJSON('["performance","privacy-repeat"]'), inputs.phase) && 180 || 100 }}
     strategy:
       fail-fast: false
@@ -72,7 +134,7 @@ jobs:
       - name: Build the JIT terminal daemon
         env:
           ORCAD_BUN_EXECUTABLE: ${{ runner.temp }}/orca-bun-aot-1.5.0/package/bin/bun
-        run: node config/scripts/desktop-build/build-daemon-jit-runtime.mjs --app-version 1.0.1 --out-dir "$RUNNER_TEMP/daemon-jit"
+        run: node config/scripts/desktop-build/build-daemon-jit-runtime.mjs --app-version 1.4.999-hourly.202612300602 --out-dir "$RUNNER_TEMP/daemon-jit"
       - name: Run the daemon under launchd on both runtimes
         env:
           ORCA_PROOF_JIT_RUNTIME: ${{ runner.temp }}/daemon-jit/orca-daemon-runtime

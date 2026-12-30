@@ -82,7 +82,10 @@ export async function buildProofAssets({
   packBundle('good', jitHelper)
   const marks = compile('marks', leavesMark(ranMarker))
   packBundle('control', await build('control', marks))
-  packBundle('older', await build('older', marks, { CFBundleShortVersionString: '1.0.0' }))
+  packBundle(
+    'older',
+    await build('older', marks, { CFBundleShortVersionString: '1.4.999-hourly.202612300502' })
+  )
   packBundle('not-jit', await build('not-jit', marks, { OrcaAgentsRuntime: 'node' }))
   packBundle('broken-exits', await build('broken-exits', compile('exits', EXITS)))
   packBundle('broken-hangs', await build('broken-hangs', compile('hangs', HANGS)))
@@ -90,7 +93,9 @@ export async function buildProofAssets({
   const altered = await build('altered', runtimePath)
   run('/bin/cp', [marks, join(altered, 'Contents/MacOS/Orca Agents')])
   packBundle('altered', altered)
-  const alteredInfo = await build('altered-info', marks, { CFBundleShortVersionString: '1.0.0' })
+  const alteredInfo = await build('altered-info', marks, {
+    CFBundleShortVersionString: '1.4.999-hourly.202612300502'
+  })
   const alteredPlist = join(alteredInfo, 'Contents/Info.plist')
   writePlist(alteredPlist, { ...readPlist(alteredPlist), CFBundleShortVersionString: version })
   packBundle('altered-info', alteredInfo)

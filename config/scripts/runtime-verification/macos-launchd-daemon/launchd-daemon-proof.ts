@@ -4,8 +4,18 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { getMacDaemonBundleRoot } from '../../../../src/main/daemon/executable-host/macos/macos-daemon-bundle'
-import { claimReadyMacDaemonJitCopy } from '../../../../src/main/daemon/executable-host/macos/macos-daemon-jit-copy'
+import {
+  claimReadyMacDaemonJitCopy,
+  findReadyMacDaemonJitCopy
+} from '../../../../src/main/daemon/executable-host/macos/macos-daemon-jit-copy'
 import { START_TIME_TOLERANCE_MS } from '../../../../src/main/daemon/endpoint/identity/daemon-process-start-time'
+import {
+  daemonJitSelection,
+  prepareStagedBunAotHelpers
+} from '../../../../src/main/bun-runtime/bun-aot-staged-rollout'
+import { startDaemonJitDelivery } from '../../../../src/main/bun-runtime/daemon-jit-delivery'
+import { daemonJitDownloadUrl } from '../../../../src/main/bun-runtime/daemon-jit-download'
+import { setInstalledBunAotRuntimePath } from '../../../../src/shared/runtime/desktop-bun-aot-runtime'
 import { spawnProvider } from './launchd-daemon-session'
 import { explainMemory, measurePerformance } from './launchd-performance-proof'
 import { proveDelivery, proveTrust } from './launchd-jit-delivery-proof'
@@ -23,6 +33,7 @@ import {
 import {
   appPath,
   fallbacks,
+  fetchJitHelper,
   freshProfile,
   INSTALLED_VERSION,
   JIT_VERSION,
@@ -32,11 +43,86 @@ import {
   prepareCopy,
   profile,
   proveIdentity,
+  quitApp,
   report,
   reportPath,
+  resourcesPath,
   selectRuntime,
   stop
 } from './launchd-proof-app'
+
+async function signedTrust(): Promise<void> {
+  freshProfile('signed-altered')
+  const refusal = await fetchJitHelper('altered').then(
+    () => 'accepted',
+    (error: unknown) =>
+      error instanceof Error && 'code' in error ? String(error.code) : String(error)
+  )
+  check(refusal === 'signature_invalid', `the altered daemon is refused: ${refusal}`)
+  freshProfile('signed-good')
+  await fetchJitHelper('good')
+  check(true, 'the daemon notarized with the app is accepted by the install code')
+}
+
+/** An opted-in Mac on an hourly: the live policy, the published files, and no stand-in for either. */
+async function signedOptedIn(): Promise<void> {
+  freshProfile('opted-in')
+  profile.version = JIT_VERSION
+  delete process.env.ORCA_DAEMON_JIT_RUNTIME_URL
+  const root = getMacDaemonBundleRoot(profile.userData)
+  const node = await launch()
+  await proveIdentity(node.session, 'node')
+  await node.session.openShell('kept')
+  const shellPid = await node.session.shell('kept', 'echo $PPID $$')
+  const nodePid = node.session.pid
+  node.session.release()
+
+  const policy = await fetch(
+    'https://raw.githubusercontent.com/stablyai/orca/main/config/bun-aot-policy/staged-helpers/next.json'
+  )
+  const text = await policy.text()
+  console.log(`[proof] live policy ${policy.status}: ${text.replace(/\s+/g, ' ')}`)
+  const optIn = async (): Promise<void> => {
+    quitApp()
+    writeFileSync(join(profile.userData, 'bun-aot-staged-helpers-policy-next.json'), text)
+    setInstalledBunAotRuntimePath(join(resourcesPath, 'runtime', 'bun-aot', 'orca-runtime'))
+    await prepareStagedBunAotHelpers({
+      userDataPath: profile.userData,
+      appVersion: JIT_VERSION,
+      resourcesPath,
+      isPackaged: true,
+      enrollment: 'opt_in',
+      bucket: null,
+      isOptedOut: () => false
+    })
+    startDaemonJitDelivery()
+  }
+  await optIn()
+  check(daemonJitSelection() === 'on', 'the live policy lets an opted-in Mac use it')
+  console.log(`[proof] downloading ${daemonJitDownloadUrl(JIT_VERSION)}`)
+  for (let i = 0; i < 300 && !(await findReadyMacDaemonJitCopy(root, JIT_VERSION)); i++) {
+    await delay(1_000)
+  }
+  check(
+    await findReadyMacDaemonJitCopy(root, JIT_VERSION),
+    'the app downloads, checks and installs the published daemon by itself'
+  )
+  const adopted = await launch()
+  check(adopted.session.pid === nodePid, 'the running terminals stay on Node')
+  adopted.session.release()
+  await optIn()
+  const reopened = await launch()
+  check(reopened.session.pid === nodePid, 'they also stay on Node after Orca is reopened')
+  await reopened.session.openShell('kept')
+  check((await reopened.session.shell('kept', 'echo $PPID $$')) === shellPid, 'with the same shell')
+  await stop(reopened.session)
+  const bun = await launch()
+  await proveIdentity(bun.session, 'bun-jit')
+  await bun.session.openShell('new')
+  check((await bun.session.shell('new', 'echo $((6*7))')) === '42', 'Bun serves a new terminal')
+  await stop(bun.session)
+  quitApp()
+}
 
 async function lifecycle(): Promise<void> {
   freshProfile('lifecycle')
@@ -109,7 +195,7 @@ async function lifecycle(): Promise<void> {
   kept.session.release()
 
   // The next update is what returns it to Node, with the same terminal.
-  profile.version = '1.0.2'
+  profile.version = '1.4.999-hourly.202612300702'
   const downgraded = await launch()
   await proveIdentity(downgraded.session, 'node')
   await downgraded.session.openShell('kept')
@@ -228,6 +314,12 @@ async function main(): Promise<void> {
     await measureColdLaunch('node')
   } else if (phase === 'cold-bun-jit') {
     await measureColdLaunch('bun-jit')
+  } else if (phase === 'signed-trust') {
+    await signedTrust()
+  } else if (phase === 'signed-opted-in') {
+    await signedOptedIn()
+  } else if (phase === 'signed-lifecycle') {
+    await lifecycle()
   } else if (phase === 'trust') {
     await proveTrust()
   } else if (phase === 'delivery') {
