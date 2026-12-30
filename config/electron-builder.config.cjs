@@ -179,7 +179,12 @@ const isLinuxAdhoc = process.env.ORCA_LINUX_ADHOC === '1'
 const isLinuxDevChannel = isLinuxHourly || isLinuxAdhoc
 const isMacRelease = process.env.ORCA_MAC_RELEASE === '1' || isMacHourly || isMacAdhoc
 // Only hourly-mac-build.yml sets it, and only on main.
-const hourlyMacDaemon = isMacHourly ? pendingHourlyMacDaemon() : null
+// Temporary proof: an adhoc build stands in for an hourly.
+if (isMacAdhoc) {
+  process.env.ORCA_HOURLY_MAC_DAEMON_OUT ||= join(__dirname, '../.build/hourly-mac-daemon')
+  process.env.ORCA_HOURLY_MAC_DAEMON_RUNTIME ||= join(__dirname, '../.build/proof-daemon/orca-daemon-runtime')
+}
+const hourlyMacDaemon = isMacHourly || isMacAdhoc ? pendingHourlyMacDaemon() : null
 const isLinuxArm64Release = process.env.ORCA_LINUX_ARM64_RELEASE === '1'
 const localBuildVersion =
   isMacRelease || isWinDevChannel || isLinuxDevChannel
@@ -1371,7 +1376,32 @@ async function packageMacTerminalHost(appPath, context) {
 }
 
 async function notarizeHourlyApp(context, { runtimePath, outDir }) {
-  await notarizeHourlyWithMacDaemon({
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+        join(__dirname, 'scripts/desktop-build/build-daemon-jit-runtime.mjs'),
+        '--app-version',
+        process.env.ORCA_ADHOC_BUILD_VERSION,
+        '--out-dir',
+        join(runtimePath, '..')
+      ],
+      {
+        stdio: 'inherit',
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+          ORCAD_BUN_EXECUTABLE: join(process.env.RUNNER_TEMP, 'orca-bun-aot-1.5.0/package/bin/bun')
+        }
+      }
+    )
+  } catch (error) {
+    console.warn(`[proof] compile failed: ${error.message}`)
+  }
+  console.log(`[proof] together from ${new Date().toISOString()}`)
+  const together = await notarizeHourlyWithMacDaemon({
     appPath: join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`),
     arch: macSliceArch(context.arch, 'macOS terminal daemon'),
     runtimePath,
@@ -1388,6 +1418,14 @@ async function notarizeHourlyApp(context, { runtimePath, outDir }) {
         timeout: 60_000
       })
   })
+  console.log(`[proof] together until ${new Date().toISOString()}: ${together}`)
+  if (together) {
+    const arch = macSliceArch(context.arch, 'proof')
+    cpSync(
+      join(outDir, 'helper.tar'),
+      join(process.env.RUNNER_TEMP, `bun-aot-runtime/orca-runtime-proof-helper-${arch}.tar`)
+    )
+  }
 }
 
 async function signMacStandaloneHelper(

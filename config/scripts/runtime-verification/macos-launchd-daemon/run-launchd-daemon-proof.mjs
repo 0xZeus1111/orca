@@ -39,7 +39,7 @@ const {
 } = require('../../desktop-distribution/macos/macos-executable-uuid.cjs')
 
 const APP_ID = 'com.stablyai.orca'
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.4.999-hourly.202612300502'
 const { arch } = process
 const run = (program, args, options = {}) =>
   execFileSync(program, args, { stdio: ['ignore', 'inherit', 'inherit'], ...options })
@@ -272,7 +272,7 @@ const { assets, jitHelper } = await buildProofAssets({
   scratch,
   nodeHelper,
   runtimePath: process.env.ORCA_PROOF_JIT_RUNTIME,
-  version: '1.0.1',
+  version: '1.4.999-hourly.202612300602',
   entitlementsPath,
   signCode: signerFor(identity),
   ranMarker,

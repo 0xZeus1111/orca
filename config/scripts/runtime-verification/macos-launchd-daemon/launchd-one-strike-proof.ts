@@ -52,7 +52,7 @@ export async function startApp(version: string): Promise<void> {
   quitApp()
   profile.version = version
   writeFileSync(
-    join(profile.userData, 'bun-aot-staged-helpers-policy-stable.json'),
+    join(profile.userData, 'bun-aot-staged-helpers-policy-next.json'),
     JSON.stringify({ revision: 1_000, helpers: { [MAC_DAEMON_SWITCH]: { rolloutPercent: 0 } } })
   )
   setInstalledBunAotRuntimePath(join(resourcesPath, 'runtime', 'bun-aot', 'orca-runtime'))
@@ -176,7 +176,7 @@ export async function proveOneStrike(kind: 'exits' | 'hangs' | 'planted'): Promi
   const second = await launch()
   await proveIdentity(second.session, 'node')
   await stop(second.session)
-  await startApp('1.0.2')
+  await startApp('1.4.999-hourly.202612300702')
   check(daemonJitSelection() === 'on', 'the next app version tries it again')
   quitApp()
   report[`strike-${kind}`] = { refusedAfterMs, firstMs: first.readyMs, secondMs: second.readyMs }

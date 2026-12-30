@@ -72,7 +72,7 @@ jobs:
       - name: Build the JIT terminal daemon
         env:
           ORCAD_BUN_EXECUTABLE: ${{ runner.temp }}/orca-bun-aot-1.5.0/package/bin/bun
-        run: node config/scripts/desktop-build/build-daemon-jit-runtime.mjs --app-version 1.0.1 --out-dir "$RUNNER_TEMP/daemon-jit"
+        run: node config/scripts/desktop-build/build-daemon-jit-runtime.mjs --app-version 1.4.999-hourly.202612300602 --out-dir "$RUNNER_TEMP/daemon-jit"
       - name: Run the daemon under launchd on both runtimes
         env:
           ORCA_PROOF_JIT_RUNTIME: ${{ runner.temp }}/daemon-jit/orca-daemon-runtime
