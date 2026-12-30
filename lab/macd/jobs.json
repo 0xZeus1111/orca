@@ -3,7 +3,11 @@
   "helper_run": "",
   "commits": "",
   "check": [
-    { "os": "macos-15", "part": "node:updater node:hand", "old": "1.4.329-hourly.202612302026" },
-    { "os": "macos-15", "part": "bun:updater bun:hand", "old": "1.4.329-hourly.202612302026" }
+    {
+      "os": "macos-15-intel",
+      "part": "node:updater node:hand",
+      "old": "1.4.329-hourly.202612302026"
+    },
+    { "os": "macos-15-intel", "part": "bun:updater bun:hand", "old": "1.4.329-hourly.202612302026" }
   ]
 }
