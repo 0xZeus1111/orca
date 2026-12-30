@@ -1421,7 +1421,7 @@ async function notarizeHourlyApp(context, { runtimePath, outDir }) {
   console.log(`[proof] together until ${new Date().toISOString()}: ${together}`)
   if (together) {
     const arch = macSliceArch(context.arch, 'proof')
-    cpSync(
+    require('node:fs').cpSync(
       join(outDir, 'helper.tar'),
       join(process.env.RUNNER_TEMP, `bun-aot-runtime/orca-runtime-proof-helper-${arch}.tar`)
     )

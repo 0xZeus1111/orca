@@ -43,7 +43,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       ORCA_BACKGROUND_LAUNCH: '1'
-      TAG: PROOF_TAG
+      TAG: v1.4.327
       ARCH: ${{ matrix.arch }}
       SUFFIX: ${{ matrix.arch == 'arm64' && '-arm64-mac.zip' || '-mac.zip' }}
       GH_TOKEN: ${{ github.token }}
@@ -58,7 +58,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pair" && cd "$RUNNER_TEMP/pair"
-          gh release download "$TAG" --repo stablyai/orca-adhoc --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-runtime-proof-helper-$ARCH.tar"
+          if [[ "$TAG" == *-adhoc.* ]]; then
+            gh release download "$TAG" --repo stablyai/orca-adhoc --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-runtime-proof-helper-$ARCH.tar"
+          else
+            gh release download "$TAG" --repo stablyai/orca --pattern "Orca-${TAG#v}$SUFFIX" --pattern "orca-daemon-runtime-darwin-$ARCH.zst"
+            node -e 'const fs=require("node:fs");fs.writeFileSync(process.argv[2],require("node:zlib").zstdDecompressSync(fs.readFileSync(process.argv[1])))' "orca-daemon-runtime-darwin-$ARCH.zst" "orca-runtime-proof-helper-$ARCH.tar"
+          fi
           ditto -x -k "Orca-${TAG#v}$SUFFIX" .
           tar -xf "orca-runtime-proof-helper-$ARCH.tar"
           for app in Orca.app "Orca Agents.app"; do xcrun stapler validate "$app"; done
