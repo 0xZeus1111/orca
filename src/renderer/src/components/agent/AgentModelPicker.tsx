@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import { Command, CommandInput, CommandList } from '@/components/ui/command'
 import { useTranslate } from '@/i18n/use-translate'
 import { useLatestHandler } from '@/lib/use-latest-handler'
@@ -283,7 +284,21 @@ export function AgentModelPicker({
   const jump = useLatestHandler((to: AgentModelJump) => {
     clearTimeout(leaving.current)
     scroll.browse()
-    highlight.move(to.isRow ? to.key : undefined)
+    if (!to.isRow) {
+      const landed = sections.find((section) => section.key === to.key)?.rows ?? []
+      // The card follows the light, so it never sets a model the jump scrolled away.
+      highlight.move(
+        (landed.find((row) => row.current) ?? landed.find((row) => !row.disabled))?.key
+      )
+      return
+    }
+    const line = rows.find((row) => row.key === to.key)
+    if (line?.toggles === 'closed') {
+      // The rail scrolls next, which needs the opened rows' height.
+      flushSync(() => line.onSelect(false))
+    } else {
+      highlight.move(line?.opened ?? to.key)
+    }
   })
   const fold = ({ key, onFold }: Section): void => {
     scroll.backToHeading(key)

@@ -19,6 +19,8 @@ export type AgentModelPickerRow = {
   disabled?: boolean
   /** Shows or hides further rows in place, rather than picking anything. */
   toggles?: 'open' | 'closed'
+  /** The row to light among those it shows: the picked one, else the first. */
+  opened?: string
   /** The agent this row starts, and what the row chooses for it; `null` drops any choice. */
   setup?: { entry: AgentPickerEntry; patch?: AgentDedicatedChoices | null }
   /** What the card says for a bot, whose own settings hold its model. */
