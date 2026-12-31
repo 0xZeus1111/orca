@@ -8,3 +8,16 @@ HOURLY UPDATE  Written before any run. Published hourlies 1.4.329-hourly.2026123
   Everywhere, judged: same shells, typing works, the loop goes on, full scrollback, exactly one service, no failure marker, no permission prompt, the same permission
           rows and the same access to Desktop and Documents from a terminal, the service signed as Orca, no process left within 7 min after everything is closed.
   At which start a move happens is reported as measured; if it differs from "Expected", the expectation was wrong, not the row. One lost shell or line = told at once.
+
+RELEASE CHECK  Written before any run. Release v1.4.329 is cut from bf22285fdc2; NEW is the newest published hourly with c2b4f3d887d (#97423, protocol 75 to 77).
+          Signed published files, live policy, own HOME on CI Macs, both chips, telemetry off. OLD = v1.4.328. Update inside Orca, pinned to NEW, automatic updates on "notify".
+  1  OLD on Bun (opted in).   2  OLD on Node (setting never touched).   3  both again with one running chat and one that ended seconds before (stand-in agents, started
+          through the service's own chat calls, not real chats with a provider).   4  in every row: quit and reopen once.
+  5  extra: OLD = 1.4.329-hourly.202612310601 (last protocol 75 one used here) on Bun, with and without chats: Bun to Bun over the protocol change.
+  Must hold after the update and after the reopen, or the row FAILS:
+          every shell keeps its PID and takes typing; 12 terminals hold 4,900 or more rows ending at row 8000 with none missing or doubled; the loop that prints two
+          numbered rows a second all the way through the update has every row; one service has all terminals; a new terminal opens on NEW's service; a second service only
+          while it holds a chat; the running chat's process goes on; signed as Orca; no marker, no prompt, same permission rows; nothing left within 7 min after closing all.
+  Runtime of NEW's service at the first start, expected from the code:  2: Node.  5: Bun.  1: NODE, not Bun: v1.4.328 fetches the next version's Bun file early only
+          within its own channel, and stable to hourly is another one. Stable to the real v1.4.329 is expected on Bun. A later start may move to Bun; reported as measured.
+          A runtime other than expected is reported as such and is not a lost terminal.

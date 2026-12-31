@@ -1,5 +1,7 @@
-// SCRATCH, CI only: HOURLY-RULE.txt. hourly-app.mjs <node|bun> <updater|hand>
-import { readFileSync, rmSync } from 'node:fs'
+// SCRATCH, CI only: HOURLY-RULE.txt. hourly-app.mjs <node|bun> <updater|hand|chat>
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { connect } from 'node:net'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import {
@@ -20,7 +22,12 @@ async function on(runtime, why) {
 }
 const unmarked = (why) => verdict(!markers(), `${why}: no marker`, markers() || 'none')
 const N = 12
+/** How many rows are held, in order, with none missing or doubled, up to `last`; 0 if any is. */
+const unbroken = (rows, last) =>
+  rows.at(-1) === last && rows.every((x, i) => i === 0 || x === rows[i - 1] + 1) ? rows.length : 0
 async function lines(why, wanted) {
+  let loopRows = null
+  const written = Number(got('tick'))
   const browser = await chromium.connectOverCDP('http://127.0.0.1:9333')
   const held = {}
   try {
@@ -43,7 +50,14 @@ async function lines(why, wanted) {
       )
       const rows = [...(text ?? '').matchAll(/T(\d+) row (\d+);/g)]
       if (rows.length) {
-        held[rows[0][1]] = new Set(rows.map((r) => r[2])).size
+        held[rows[0][1]] = unbroken(
+          rows.map((r) => Number(r[2])),
+          8000
+        )
+      }
+      const ticks = [...(text ?? '').matchAll(/LOOP (\d+);/g)].map((r) => Number(r[1]))
+      if (ticks.length) {
+        loopRows = { held: unbroken(ticks, ticks.at(-1)), from: ticks[0], to: ticks.at(-1) }
       }
     }
     if (Object.keys(held).length < N) {
@@ -55,6 +69,15 @@ async function lines(why, wanted) {
   const all = Object.values(held)
   const short = all.filter((x) => x < 4900).length
   const text = `${all.length} terminals, ${short} short: ${JSON.stringify(held)}`
+  if (written) {
+    verdict(
+      loopRows?.held > 0 &&
+        loopRows.to >= written &&
+        (loopRows.from === 1 || loopRows.held >= 4900),
+      `${why}: the loop's output has every line, also those printed during the update`,
+      `${JSON.stringify(loopRows)}, ${written} written before reading`
+    )
+  }
   if (wanted) {
     verdict(
       all.length === N && short === 0,
@@ -73,27 +96,137 @@ async function closeAll() {
   await delay(3000)
   say(`terminals after closing them all: ${list().length}`)
 }
+/** Asks every service of this profile what it holds; `then` may use its connection. */
+async function services(then) {
+  const dir = join(UD, 'daemon')
+  const found = []
+  for (const f of readdirSync(dir)) {
+    const v = Number(/^daemon-v(\d+)\.token$/.exec(f)?.[1])
+    const path = join(dir, `daemon-v${v}.sock`)
+    if (!v || !existsSync(path)) {
+      continue
+    }
+    const token = readFileSync(join(dir, f), 'utf8').trim()
+    const links = []
+    try {
+      const link = (role) =>
+        new Promise((ok, no) => {
+          const s = connect({ path })
+          links.push(s)
+          let text = ''
+          s.setTimeout(30_000, () => no(new Error('no hello')))
+          s.on('error', no)
+          s.on('data', (b) => {
+            text += b
+            for (let i; (i = text.indexOf('\n')) >= 0; text = text.slice(i + 1)) {
+              const line = JSON.parse(text.slice(0, i))
+              if (line.type === 'hello') {
+                ok([s, line])
+              } else {
+                s.emit('answer', line)
+              }
+            }
+          })
+          s.write(
+            `${JSON.stringify({ type: 'hello', version: v, token, clientId: 'lab', role })}\n`
+          )
+        })
+      const [control, hello] = await link('control')
+      if (then) {
+        await link('stream')
+      }
+      let n = 0
+      const ask = (type, payload) =>
+        new Promise((ok) => {
+          const id = `lab-${n++}`
+          const hear = (x) => x.id === id && (control.off('answer', hear), ok(x.payload ?? x))
+          control.on('answer', hear)
+          setTimeout(() => ok({ error: 'no answer' }), 30_000)
+          control.write(`${JSON.stringify({ id, type, payload })}\n`)
+        })
+      const list = await ask('listSessions')
+      const relays = (await ask('relayList', {})).relays ?? []
+      found.push({
+        v,
+        pid: hello.daemonIdentity?.pid,
+        shells: (list.sessions ?? []).filter((x) => x.isAlive).map((x) => x.pid),
+        relays: relays.map((x) => ({ id: x.relayId, pid: x.pid, ended: Boolean(x.exit) })),
+        ...(list.error && { error: list.error })
+      })
+      await then?.(ask, found.at(-1))
+    } catch (e) {
+      found.push({ v, error: e.message })
+    } finally {
+      links.forEach((l) => l.destroy())
+    }
+  }
+  return found
+}
+/** Two stand-in chats, started as the app starts an agent: one stays, one has just ended. */
+async function chats() {
+  const owner = sh(`find "${m.APP}" -name orca-provider-exec -type f | head -1`)
+  const pids = {}
+  await services(async (ask) => {
+    for (const [name, script] of [
+      ['running', 'echo hello; exec /bin/cat'],
+      ['ended', 'echo hello; sleep 8']
+    ]) {
+      const spec = {
+        command: '/bin/sh',
+        args: ['-c', script],
+        cwd: m.HOME,
+        env: { PATH: '/usr/bin:/bin' },
+        ownerExecutable: owner
+      }
+      const a = await ask('relaySpawn', { spec, chatKey: `lab-${name}`, agent: 'lab' })
+      say(`chat ${name}:`, JSON.stringify(a).slice(0, 300))
+      pids[name] = a.pid
+      // Read once: a chat nobody ever read ends after a minute.
+      await ask('relayAttach', { relayId: a.relayId, fromSeq: 0 })
+    }
+  })
+  await delay(15_000)
+  const now = (await services())[0]
+  verdict(
+    alive(pids.running) &&
+      !alive(pids.ended) &&
+      now?.relays.length === 2 &&
+      now.relays.filter((x) => x.ended).length === 1,
+    'the old service holds one running chat and one that just ended',
+    JSON.stringify(now?.relays)
+  )
+  return pids.running
+}
 /** HOURLY-RULE.txt. OLD on `kind`; the update comes from the app's own updater, or by hand. */
-async function hourly(kind, byHand) {
+async function hourly(kind, how) {
+  const byHand = how === 'hand'
+  const channel = (v) => (v.includes('-hourly.') ? 'hourly' : 'stable')
+  const prefetched = kind === 'bun' && channel(OLD) === channel(NEW) && !byHand
   const shown = { ORCA_BACKGROUND_LAUNCH: '' }
-  const who = `${kind}${byHand ? ', app replaced by hand' : ', updated inside Orca'}`
+  const who = `${kind}${byHand ? ', app replaced by hand' : ', updated inside Orca'}${how === 'chat' ? ', chats' : ''}`
   const version = (pid) =>
     /--app-version (\S+)/.exec(sh(`/bin/ps -ww -o command= -p ${pid}`))?.[1] ?? '?'
   const row = () =>
     m.daemons().map((d) => ({ ...d, version: version(d.pid).replace(/.*hourly\./, '') }))
   m.serveHelper('')
   m.forget()
+  rmSync(file('tick'), { force: true })
   await m.stopEverything()
   m.install(OLD)
   grant(LAB, m.APP)
   const rights = JSON.stringify(privacyRows())
   const since = sh(`date '+%Y-%m-%d %H:%M:%S'`)
-  await m.profile()
+  // Nothing may replace either version in the middle of a row; the update itself is asked for below.
+  await m.profile({
+    experimentalBunAotRuntime: kind === 'bun' ? true : undefined,
+    automaticUpdateMode: 'notify',
+    automaticUpdates: false
+  })
   await m.open(shown)
   project()
   await m.term('first')
-  await m.download()
   if (kind === 'bun') {
+    await m.download()
     m.forget()
     await m.restart()
   }
@@ -114,10 +247,18 @@ async function hourly(kind, byHand) {
     return (await until(() => got(f), 30_000)) || 'no answer'
   }
   const accessBefore = await access('before')
-  await m.type('t0', `for i in $(seq 1 100000); do echo $i > ${file('tick')}; sleep 1; done`)
-  const loop = terms.t0
-  delete terms.t0
+  await m.term('loop')
+  rmSync(file('tick'), { force: true })
+  await m.type(
+    'loop',
+    `clear; for i in $(seq 1 100000); do echo "LOOP $i;"; echo $i > ${file('tick')}; sleep 0.5; done`
+  )
+  const loop = terms.loop
+  delete terms.loop
   await delay(3000)
+  say('services before the update:', JSON.stringify(await services()))
+  const chat = how === 'chat' ? await chats() : 0
+  let service = null
   let n = 0
   const every = async (why) => {
     await delay(5000)
@@ -131,9 +272,44 @@ async function hourly(kind, byHand) {
       `${t} then ${got('tick')}`
     )
     await lines(why, true)
-    const d = row()
-    verdict(d.length === 1, `${why}: exactly one terminal service`, JSON.stringify(d))
-    if (d.length === 1) {
+    // The service with the terminals, and beside it only one that still has a chat.
+    let d, held
+    await until(
+      async () => {
+        d = row()
+        held = await services()
+        return (
+          held.filter((x) => x.shells?.length).length === 1 &&
+          d.every((x) => held.some((h) => h.pid === x.pid && (h.shells.length || h.relays.length)))
+        )
+      },
+      60_000,
+      3000
+    )
+    const home = held.filter((x) => x.shells?.length)
+    const beside = d.filter((x) => x.pid !== home[0]?.pid)
+    const wantedShells = [...shells(), loop.pid]
+    verdict(
+      home.length === 1 && wantedShells.every((p) => home[0].shells.includes(p)),
+      `${why}: one service has all the terminals`,
+      JSON.stringify(held)
+    )
+    verdict(
+      beside.every((x) => held.find((h) => h.pid === x.pid)?.relays?.length) &&
+        (chat ? beside.length <= 1 : !beside.length),
+      `${why}: no other service without a chat of its own`,
+      JSON.stringify(d)
+    )
+    if (chat) {
+      verdict(
+        alive(chat) && held.some((h) => h.relays?.some((x) => x.pid === chat && !x.ended)),
+        `${why}: the running chat goes on`,
+        chat
+      )
+    }
+    d = d.filter((x) => x.pid === home[0]?.pid)
+    service = d[0]
+    if (d[0]) {
       await m.identity(d[0], why)
     }
     const a = await access(`${n++}`)
@@ -147,13 +323,23 @@ async function hourly(kind, byHand) {
     )
     return d[0]
   }
+  const opensNew = async (name, why) => {
+    await m.term(name)
+    const held = await services()
+    const at = held.find((x) => x.shells?.includes(terms[name]?.pid))
+    verdict(
+      at && at.pid === service?.pid && service.version === NEW.replace(/.*hourly\./, ''),
+      `${why}: a new terminal opens on the new version's service`,
+      JSON.stringify({ shell: terms[name]?.pid, at: at?.pid, v: at?.v, service })
+    )
+  }
   if (byHand) {
     await m.quit()
     m.install(NEW)
   } else {
     const status = async () =>
       JSON.stringify((await m.page('window.api.updater.getStatus()')).value ?? {})
-    await m.page(`window.api.updater.check({ channel: 'hourly', targetTag: 'v${NEW}' })`)
+    await m.page(`window.api.updater.check({ channel: '${channel(NEW)}', targetTag: 'v${NEW}' })`)
     let s = await until(
       async () => {
         const x = await status()
@@ -186,10 +372,12 @@ async function hourly(kind, byHand) {
     say(
       `TIMING app update downloaded after ${Math.round((Date.now() - t) / 1000)} s; its daemon was ready ${fetched ? `after ${Math.round(fetched / 1000)} s` : 'NOT YET'}`
     )
-    verdict(
-      await until(isReady, 180_000, 1000),
-      'the daemon of the new version is installed before the restart'
-    )
+    if (prefetched) {
+      verdict(
+        await until(isReady, 180_000, 1000),
+        'the Bun daemon of the new version is installed before the restart'
+      )
+    }
     const before = m.appPid()
     say('install:', JSON.stringify(await m.page('window.api.updater.quitAndInstall()', 60_000)))
     if (
@@ -220,18 +408,32 @@ async function hourly(kind, byHand) {
   const first = await every(`${who}: next start`)
   if (!byHand) {
     verdict(
-      first?.runtime === 'bun' && first.version === NEW.replace(/.*hourly\./, ''),
-      `${who}: as expected, the new version's Bun service has the terminals`,
+      first?.runtime === (prefetched ? 'bun' : 'node') &&
+        first.version === NEW.replace(/.*hourly\./, ''),
+      `${who}: as expected, the new version's ${prefetched ? 'Bun' : 'Node'} service has the terminals`,
       JSON.stringify(first)
     )
   } else {
     await until(() => m.ready().some((r) => readFileSync(r, 'utf8').startsWith(NEW)), 240_000, 1000)
     await delay(30_000)
   }
+  if (!byHand) {
+    await opensNew('new1', `${who}: after the update`)
+  }
+  if (kind === 'bun') {
+    say(
+      'Bun files ready:',
+      m
+        .ready()
+        .map((r) => readFileSync(r, 'utf8').split('\n')[0])
+        .join(', ')
+    )
+  }
   await delay(8000)
   await m.quit()
   await m.open(shown)
   await every(`${who}: one start later`)
+  await opensNew('new2', `${who}: one start later`)
   unmarked(who)
   const now = JSON.stringify(privacyRows())
   verdict(
@@ -245,6 +447,14 @@ async function hourly(kind, byHand) {
   verdict(!asked, `${who}: macOS asked for no permission`, asked || 'none')
   const all = [...shells(), loop.pid]
   await closeAll()
+  if (chat) {
+    // An ended chat nobody read to its end may keep the old service for a day, so both are closed here.
+    await services(async (ask, x) => {
+      for (const { id } of x.relays) {
+        say('chat closed:', JSON.stringify(await ask('relayClose', { relayId: id })).slice(0, 200))
+      }
+    })
+  }
   await m.quit()
   const rest = () =>
     sh(
@@ -264,7 +474,7 @@ say(
   `#### hourly ${kind} ${how}, ${OLD} to ${NEW} on macOS ${sh('sw_vers -productVersion')} ${process.arch}`
 )
 try {
-  await hourly(kind, how === 'hand')
+  await hourly(kind, how)
 } catch (e) {
   verdict(false, `${kind} ${how} ended early`, e.stack)
 }

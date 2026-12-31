@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           A=$(node -p process.arch); S=$([ $A = arm64 ] && echo -arm64 || true); L=$RUNNER_TEMP/lab; echo "LAB=$L" >> $GITHUB_ENV
-          for v in "$OLD" "$NEW"; do gh release download "v$v" -R stablyai/orca-hourly -D "$L/dl/$v" -p "Orca-$v$S-mac.zip" -p "orca-daemon-runtime-darwin-$A.zst*"; done
+          for v in "$OLD" "$NEW"; do R=stablyai/orca; case $v in *-hourly.*) R=stablyai/orca-hourly ;; esac; gh release download "v$v" -R $R -D "$L/dl/$v" -p "Orca-$v$S-mac.zip" -p "orca-daemon-runtime-darwin-$A.zst*"; done
           shasum -a 256 "$L"/dl/*/* | tee "$L/sums.txt"
       - name: Check
         run: |
