@@ -13,6 +13,7 @@ edit('antigravity/credentials/native-windows-credentials',/^(\s+)(?:bytes = addo
 fs.appendFileSync('src/main/native-chat/agent-session-wire/host/structured-agent-session-registry.ts',`
 import {sendAgentTurn as deliverSample} from '../../../runtime/orchestration/turn-delivery/send-agent-turn'
 import * as testFiles from 'node:fs'
+import {structuredAgentSessionPayloadFingerprint as pickPrint} from '#shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
 if(process.env.QA_EVENTS){
  const inbox=process.env.QA_EVENTS+'.request'
  let last=-1
@@ -26,6 +27,12 @@ if(process.env.QA_EVENTS){
    for(const [n,sessionId] of ids.entries()){
     const {journal}=await host.conversation(sessionId)
     const cut=await journal.reads.usageLimitCut()
+    if(stage==='pick'){
+     const fields={key:'model',value:'claude-sonnet-4'}
+     const picked=await host.mutations.setOption({callerKey:'sample-person'},{...fields,envelope:{sessionId,clientOperationId:Date.now()+'-'+crypto.randomUUID().replaceAll('-',''),expectedRuntimeFence:host.deps.store.getRecord(sessionId).lease.runtimeFence,payloadFingerprint:pickPrint({method:'agentSession.setOption',sessionId,fields})}})
+     log({n,ok:picked.ok,model:host.deps.store.getRecord(sessionId).options?.model})
+     continue
+    }
     if(stage==='queue'){
      if(n===2)await host.usageLimitContinue.cancel({sessionId,turnItemId:cut.turnItemId,resetsAt:cut.resetsAt})
      const response=await deliverSample({kind:'structured-session',host,sessionId,callerKey:'sample-agent',admissionOnly:true,turn:{
@@ -40,7 +47,7 @@ if(process.env.QA_EVENTS){
     }
    }
    log({done:true})
-  }catch(e){log({error:e.name,done:true})}
+  }catch(e){log({error:e.name+' '+String(e.message).slice(0,160),done:true})}
  },250).unref()
 }
 `)

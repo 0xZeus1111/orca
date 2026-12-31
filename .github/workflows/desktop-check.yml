@@ -11,10 +11,10 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 16
+    timeout-minutes: 20
     env:
       ORCA_BACKGROUND_LAUNCH: '1'
-      QA_HEAD: dcebe1728506cce9b1eab925dc90f17dc9d579b9
+      QA_HEAD: e438d7253c55a2b1a99d1716cedd3eefbbed0bb4
     steps:
       - uses: actions/checkout@v6
         with:

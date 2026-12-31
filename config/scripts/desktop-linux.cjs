@@ -81,6 +81,9 @@ const botId=limits().find(x=>x.id!==chatId).id
 await rpc('agent.launch',{agent:'antigravity',surface:'chat',sessionOptions:{permissionMode:'full-access',model},target:{kind:'existing',worktree:'path:'+repo},prompt:{text:'Check cancellation',delivery:'submit'},presentation:'background'})
 await wait(()=>new Set(limits().map(x=>x.id)).size===3)
 const cancelledId=limits().find(x=>x.id!==chatId&&x.id!==botId).id
+await rpc('agent.launch',{agent:'antigravity',surface:'chat',sessionOptions:{permissionMode:'full-access',model},target:{kind:'existing',worktree:'path:'+repo},prompt:{text:'Check the other model',delivery:'submit'},presentation:'background'})
+await wait(()=>new Set(limits().map(x=>x.id)).size===4)
+const pickedId=limits().find(x=>![chatId,botId,cancelledId].includes(x.id)).id
 const sample=async(index,stage,ids)=>{
  const dest=env.QA_EVENTS+'.request'
  write(dest+'.next',JSON.stringify({index,stage,ids}));fs.renameSync(dest+'.next',dest)
@@ -94,11 +97,13 @@ const ids=[chatId,botId,cancelledId]
 const deliveries=await sample(0,'queue',ids)
 assert(deliveries.length===3&&deliveries.every(x=>x.delivery==='queued'),'mail must queue')
 await page.evaluate(()=>window.api.settings.set({nativeChatAutoContinueAfterUsageLimit:false}))
-const untouched=()=>assert(prompts().length===3&&prompts().every(x=>x.a&&!x.continued),'unexpected activity')
+const pick=await sample(0.5,'pick',[pickedId])
+assert(pick[0].ok&&pick[0].model==='claude-sonnet-4','model pick')
+const untouched=()=>assert(prompts().length===4&&prompts().every(x=>x.a&&!x.continued),'unexpected activity')
 await sleep(66000);untouched();log('no newer reading, no Continue')
-function room(accountId,usedPercent=50){
+function room(accountId,usedPercent=50,fiveHour=0){
  const bucket={windowMinutes:10080,resetsAt:Date.now()+345600000,resetDescription:null}
- write(env.QA_TABLE,JSON.stringify([{accountId,email:null,active:true,rateLimits:{provider:'antigravity',updatedAt:Date.now(),status:'ok',error:null,session:null,weekly:null,buckets:[{...bucket,id:'gemini-weekly',name:'Gemini',usedPercent},{...bucket,id:'3p-weekly',name:'Other',usedPercent:100}]}}]))
+ write(env.QA_TABLE,JSON.stringify([{accountId,email:null,active:true,rateLimits:{provider:'antigravity',updatedAt:Date.now(),status:'ok',error:null,session:null,weekly:null,buckets:[{...bucket,windowMinutes:300,resetsAt:Date.now()+7200000,id:'gemini-5h',name:'Gemini',usedPercent:fiveHour},{...bucket,id:'gemini-weekly',name:'Gemini',usedPercent},{...bucket,id:'3p-weekly',name:'Other',usedPercent:100}]}}]))
 }
 room('other');await sleep(41000);untouched();log('other account, no Continue')
 room(A);await sleep(42000);untouched()
@@ -109,7 +114,7 @@ await page.evaluate(()=>window.api.settings.set({nativeChatAutoContinueAfterUsag
 await sleep(41000);untouched();log('99 percent used, no Continue')
 room(A,51);await sleep(41000);untouched();log('51 percent used, no Continue')
 room(A,50);log('50 percent used on original account')
-await sleep(2000);await sample(2,"reenabled",ids);await wait(()=>prompts().length>=7,90000);await sleep(16000)
+await sleep(2000);await sample(2,"reenabled",ids);await wait(()=>prompts().length>=8,90000);await sleep(16000)
 const cancelled=await sample(3,'cancelled',[cancelledId])
 assert(cancelled[0].state==='cancelled'&&cancelled[0].waiting===1&&!cancelled[0].released&&cancelled[0].original,'cancelled mail')
 for(const id of [chatId,botId]){
@@ -123,10 +128,24 @@ for(const start of prompts().slice(0,2)){
 log('waiting mail delivered once after each successful Continue, cancelled mail held')
 assert(await selected()===A,'selection changed')
 const sent=prompts().filter(x=>x.continued&&x.a)
-assert(prompts().length===7&&sent.length===2&&new Set(sent.map(x=>x.sessionId)).size===2,'unexpected sends')
+assert(prompts().length===8&&sent.length===2&&new Set(sent.map(x=>x.sessionId)).size===2,'unexpected sends')
 assert(new Set(rows().filter(x=>x.kind==='turn'&&x.outcome==='success').map(x=>x.id)).size===2,'completion')
 log('chat and bot each continued once on A',JSON.stringify(lines(env.QA_EVENTS).filter(x=>x.result)))
 assert(lines(env.QA_EVENTS).filter(x=>x.provider==='antigravity'&&x.result==='sent'&&x.named===false).length===2,'early sends')
+await rpc('agent.launch',{agent:'antigravity',surface:'chat',sessionOptions:{permissionMode:'full-access',model},target:{kind:'existing',worktree:'path:'+repo},prompt:{text:'Check both meters',delivery:'submit'},presentation:'background'})
+await wait(()=>new Set(limits().map(x=>x.id)).size===5)
+const metersId=limits().find(x=>![...ids,pickedId].includes(x.id)).id
+const own=id=>prompts().filter(x=>x.sessionId===id)
+const metersPrompt=prompts().at(-1).sessionId
+await sleep(41000);assert(own(metersPrompt).length===1,'continued without a newer reading')
+room(A,10,60);await wait(()=>own(metersPrompt).length===2,60000);await sleep(41000)
+assert(own(metersPrompt).length===2&&own(metersPrompt)[1].continued&&own(metersPrompt)[1].a,'meters continue')
+assert(rows().filter(x=>x.id===metersId&&x.kind==='turn').map(x=>x.outcome).join(',')==='failure,success','meters turns')
+log('weekly 10 percent, 5 hours 60 percent, continued once')
+const other=await sample(11,'other model',[pickedId])
+assert(other[0].state==='scheduled'&&other[0].original&&own(prompts()[3].sessionId).length===1&&!prompts()[3].continued&&rows().filter(x=>x.id===pickedId&&x.kind==='turn').length===1,'other model continued')
+assert(prompts().length===10,'unexpected total')
+log('picked model of the other group spent, no Continue')
 }
 main().catch(e=>{
  log('failure',String(e).slice(0,300),JSON.stringify(lines(inputs).slice(-14)))

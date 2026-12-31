@@ -3,8 +3,8 @@ const log=x=>fs.appendFileSync(path.join(root,'inputs'),JSON.stringify(x)+'\n')
 if(process.argv.includes('--version')||process.argv.includes('-v')){console.log('agy 1.6.5');process.exit(0)}
 if(!process.argv.includes('acp'))process.exit(0)
 const send=m=>console.log(JSON.stringify({jsonrpc:'2.0',...m}))
-const model='gemini-2.5-pro',models={currentModelId:model,availableModels:[{modelId:model,name:'Gemini'}]}
-const option=(id,value)=>({id,name:id,category:id==='mode'||id==='model'?id:'other',type:typeof value==='boolean'?'boolean':'select',currentValue:value,...(typeof value==='boolean'?{}:{options:[{value,name:value}]})})
+const model='gemini-2.5-pro',models={currentModelId:model,availableModels:[{modelId:model,name:'Gemini'},{modelId:'claude-sonnet-4',name:'Claude'}]}
+const option=(id,value)=>({id,name:id,category:id==='mode'||id==='model'?id:'other',type:typeof value==='boolean'?'boolean':'select',currentValue:value,...(typeof value==='boolean'?{}:{options:(id==='model'?[model,'claude-sonnet-4']:[value]).map(v=>({value:v,name:v}))})})
 let configOptions=[option('mode','default'),option('model',model)]
 require('readline').createInterface({input:process.stdin}).on('line',line=>{
  let q;try{q=JSON.parse(line)}catch{return}
