@@ -23,3 +23,7 @@ RELEASE CHECK  Written before any run. Release v1.4.329 is cut from bf22285fdc2;
           A runtime other than expected is reported as such and is not a lost terminal.
   First try, run 52938168946 on ...0802: "one service has all the terminals", "a new terminal opens" and the chat checks were asked wrongly by this script (shell number instead of the
           login process above it; the chat list needs a second connection). Both corrected, rules unchanged, and every row is repeated on ...202612310901 (4ce5b1ce5).
+
+RELEASE FILES  Written before v1.4.329 was published. Rows 1 to 4 above with NEW = the published v1.4.329 of stablyai/orca, found by the ordinary update check, same pass rules.
+          Runtime of NEW's service at the first start: 1 and 3 opted in: BUN, because its file is fetched together with the app update. 2 and 3 not opted in: Node.
+          "The Bun daemon of the new version is installed before the restart" is judged for the opted-in rows.

@@ -341,7 +341,9 @@ async function hourly(kind, how) {
   } else {
     const status = async () =>
       JSON.stringify((await m.page('window.api.updater.getStatus()')).value ?? {})
-    await m.page(`window.api.updater.check({ channel: '${channel(NEW)}', targetTag: 'v${NEW}' })`)
+    // A release is found as every user finds it; an hourly is asked for by name.
+    const wish = channel(NEW) === 'hourly' ? `{ channel: 'hourly', targetTag: 'v${NEW}' }` : ''
+    await m.page(`window.api.updater.check(${wish})`)
     let s = await until(
       async () => {
         const x = await status()
