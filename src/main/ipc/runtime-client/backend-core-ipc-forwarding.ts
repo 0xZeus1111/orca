@@ -36,7 +36,10 @@ import {
 import { noteWindowSessionSaveUnchangedIfLoaded } from '../../browser/extensions/browser-extension-runtime-hooks'
 import { unloadedPageIds } from '../../browser/extensions/tabs-and-windows/browser-extension-unloaded-pages'
 import { abortWhenRendererGone } from '../renderer-requests/renderer-lifetime-abort'
-import { isFullTrustRendererSender } from '../renderer-requests/main-renderer-sender-trust'
+import {
+  isFullTrustRendererSender,
+  isRegisteredAppWindowSender
+} from '../renderer-requests/main-renderer-sender-trust'
 import { isTrustedBrowserRenderer } from '../browser/browser-renderer-trust'
 import { tagAgentStatusSnapshotForSender } from './backend-agent-status-routing'
 import type { BackendRuntimeControlClient } from './backend-runtime-forwarding'
@@ -128,6 +131,9 @@ export function createBackendCoreIpcForwarder(
     }
     if (FULL_TRUST_IPC_CHANNELS.has(channel) && !isFullTrustRendererSender(event.sender)) {
       throw new Error(`Core IPC call (${channel}) requires a full Orca window`)
+    }
+    if (!isRegisteredAppWindowSender(event.sender)) {
+      throw new Error(`Core IPC call (${channel}) requires a registered Orca window`)
     }
     if (channel === 'telemetry:countOpen' && !isTrustedBrowserRenderer(event.sender)) {
       return
@@ -295,7 +301,7 @@ export function createBackendCoreIpcForwarder(
     event: IpcMainEvent,
     args: unknown[]
   ): void => {
-    if (!isCurrentRenderer(event)) {
+    if (!isCurrentRenderer(event) || !isRegisteredAppWindowSender(event.sender)) {
       return
     }
     if (channel === 'agentStatus:listVerdicts' && event.sender !== mainWindowWebContents()) {

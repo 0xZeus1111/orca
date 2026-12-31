@@ -27,6 +27,7 @@ import {
   WSL_DELETE_UNCONFIRMED_MESSAGE
 } from '../../../../shared/file-access/trash-delete-failure'
 import { errorMessage } from '../../../../shared/errors/error-message'
+import { isFullTrustRendererSender } from '../../renderer-requests/main-renderer-sender-trust'
 
 export function registerFilesystemWriteHandlers(
   context: FilesystemHandlerContext,
@@ -37,7 +38,7 @@ export function registerFilesystemWriteHandlers(
   ipc.handle(
     'fs:writeFile',
     async (
-      _event,
+      event,
       args: {
         filePath: string
         content: string
@@ -46,6 +47,9 @@ export function registerFilesystemWriteHandlers(
         diskPrecondition?: FileWriteDiskPrecondition
       } & SshMutationExpectation
     ): Promise<FileWriteResult> => {
+      if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+        throw new Error('Filesystem write requires a full Orca window')
+      }
       assertLocalFileMutationHost(args)
       const filePath = await resolveLocalWriteRequestPath(args.filePath, args.access, store)
       try {
@@ -77,7 +81,7 @@ export function registerFilesystemWriteHandlers(
   ipc.handle(
     'fs:writeFileBytes',
     async (
-      _event,
+      event,
       args: {
         filePath: string
         bytes: Uint8Array
@@ -86,6 +90,9 @@ export function registerFilesystemWriteHandlers(
         diskPrecondition: FileBytesWritePrecondition
       } & SshMutationExpectation
     ): Promise<FileWriteResult> => {
+      if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+        throw new Error('Filesystem write requires a full Orca window')
+      }
       assertLocalFileMutationHost(args)
       if (!(args.bytes instanceof Uint8Array)) {
         throw new Error('Missing file content')
@@ -102,7 +109,7 @@ export function registerFilesystemWriteHandlers(
   ipc.handle(
     'fs:deletePath',
     async (
-      _event,
+      event,
       args: {
         targetPath: string
         connectionId?: string
@@ -110,6 +117,9 @@ export function registerFilesystemWriteHandlers(
         permanent?: boolean
       } & SshMutationExpectation
     ): Promise<void> => {
+      if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+        throw new Error('Filesystem delete requires a full Orca window')
+      }
       assertLocalFileMutationHost(args)
       const assertMayDelete = (path: string): void => {
         if (args.permanent !== true && wslDistroForPath(path)) {

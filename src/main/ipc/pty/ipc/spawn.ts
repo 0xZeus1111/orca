@@ -15,6 +15,19 @@ import { isActiveManagedAuthBlocked } from '../../../orca-profiles/cloud-auth/ac
 import { isDeferredDaemonInitPending } from '../../../daemon/providers/lifecycle/daemon-provider-state'
 import { isHostStoppingOrShuttingDown } from '../../../host/host-shutdown-state'
 import { LocalPtyHostShuttingDownError } from '../provider/local-startup-promises'
+import {
+  isFullTrustRendererSender,
+  type FullTrustRendererSender
+} from '../../renderer-requests/main-renderer-sender-trust'
+
+function isElectronSender(sender: unknown): sender is FullTrustRendererSender {
+  return (
+    typeof sender === 'object' &&
+    sender !== null &&
+    'getType' in sender &&
+    typeof sender.getType === 'function'
+  )
+}
 
 function hasSavedOwner(deps: PtySpawnIpcDeps, args: PtySpawnIpcArgs): boolean {
   const key = resolveEarlyPaneKey(args)
@@ -30,6 +43,9 @@ export function installPtySpawnIpcHandler(deps: PtySpawnIpcDeps): void {
   const { getLocalPtyStartupPromise } = deps
 
   ipcMain.handle('pty:spawn', async (event, args: PtySpawnIpcArgs) => {
+    if (isElectronSender(event.sender) && !isFullTrustRendererSender(event.sender)) {
+      throw new Error('Terminal spawn requires a full Orca window')
+    }
     if (isActiveManagedAuthBlocked()) {
       throw new Error('Sign in is required by your organization before starting terminals.')
     }

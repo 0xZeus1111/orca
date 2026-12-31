@@ -15,6 +15,7 @@ import {
   type PluginMarketplaceHandlerServicesSource
 } from './lazy-plugin-marketplaces-ipc'
 import { registerLazyIpcGroup, type IpcHandleRegistrar } from '../lazy-ipc-group'
+import { isFullTrustRendererSender } from '../renderer-requests/main-renderer-sender-trust'
 import type { LoadPluginFrameHost } from './lazy-plugins-ipc'
 
 const PLUGIN_FRAME_ENTRY_IPC_CHANNELS = [
@@ -93,7 +94,10 @@ export function registerPluginHandlers(
   handleContentPacks('plugins:loadSyntax', (id) =>
     typeof id === 'string' ? contentPacks.syntaxes.load(id) : null
   )
-  ipc.handle('plugins:consent', async (_event, args: unknown) => {
+  ipc.handle('plugins:consent', async (event, args: unknown) => {
+    if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+      throw new Error('Plugin consent requires a full Orca window')
+    }
     await pluginService.whenReady()
     const parsed = parsePluginConsentArgs(args)
     const { applyPluginConsent } = await import('../../plugins/activation/plugin-enablement')
@@ -107,7 +111,10 @@ export function registerPluginHandlers(
     return listPluginsForClients(pluginService)
   })
 
-  ipc.handle('plugins:setEnabled', async (_event, args: unknown) => {
+  ipc.handle('plugins:setEnabled', async (event, args: unknown) => {
+    if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+      throw new Error('Plugin enablement requires a full Orca window')
+    }
     await pluginService.whenReady()
     const parsed = setEnabledArgsSchema.parse(args)
     const { applyPluginEnablement } = await import('../../plugins/activation/plugin-enablement')

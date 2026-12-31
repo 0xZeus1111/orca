@@ -8,6 +8,7 @@ import {
 } from '../../plugins/installation/plugin-install'
 import { uninstallInstalledPlugin } from '../../plugins/installation/plugin-uninstall'
 import { assertTeamAllowsUncatalogedPlugin } from '../../plugins/installation/plugin-team-install-policy'
+import { isFullTrustRendererSender } from '../renderer-requests/main-renderer-sender-trust'
 import { readApprovedPluginNewFileTemplate } from '../../plugins/contributions/plugin-new-file-template'
 import { readPluginPanelImage } from '../../plugins/panels/panel-lifetime/plugin-panel-image'
 import type { clearPluginFrameStorage } from '../../plugins/panels/guest-isolation/plugin-frame-guest-sessions'
@@ -83,11 +84,17 @@ export function registerPluginManagementHandlers(
     )
   })
 
-  ipc.handle('plugins:resolveGitSource', async (_event, args: unknown) =>
-    resolvePluginGitSource(resolveGitSourceArgsSchema.parse(args))
-  )
+  ipc.handle('plugins:resolveGitSource', async (event, args: unknown) => {
+    if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+      throw new Error('Plugin source resolution requires a full Orca window')
+    }
+    return resolvePluginGitSource(resolveGitSourceArgsSchema.parse(args))
+  })
 
-  ipc.handle('plugins:install', async (_event, args: unknown) => {
+  ipc.handle('plugins:install', async (event, args: unknown) => {
+    if (typeof event.sender?.getType === 'function' && !isFullTrustRendererSender(event.sender)) {
+      throw new Error('Plugin install requires a full Orca window')
+    }
     assertTeamAllowsUncatalogedPlugin()
     await pluginService.whenReady()
     const parsed = parsePluginInstallArgs(args)
