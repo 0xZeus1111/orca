@@ -1,0 +1,61 @@
+name: Desktop session check
+on:
+  push:
+    branches: [tmp/desktop-check-e82b93d]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+        revision: [e82b93dec580d202aa7709e19057975094a2fdd3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      APP_COMMIT: ${{ matrix.revision }}
+      CASE: inherited
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - run: cp -r .github/app-check "$RUNNER_TEMP/app-check"
+      - uses: actions/checkout@v6
+        with: { ref: '${{ matrix.revision }}', persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          restore-xterm-build: 'true'
+          native-runtime: electron
+          persist-native-cache: 'false'
+      - run: pnpm run build:cli && pnpm run build:electron-vite
+      - name: Build hook
+        if: runner.os == 'Windows'
+        run: |
+          node config/scripts/native-build/windows/build-windows-agent-hook.mjs
+          mkdir -p node_modules/electron/dist/resources/bin && cp native/windows-agent-hook/.build/orca-agent-hook.exe node_modules/electron/dist/resources/bin/
+      - name: Close the network and block the credential store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Content native/windows-security/index.js "`nfor (const n of ['readGenericCredential','writeGenericCredential','compareAndWriteGenericCredential']) module.exports[n] = () => { require('node:fs').appendFileSync(process.env.QA_CREDENTIAL_LOG, n + '\n'); throw new Error('blocked for this check') }"
+          Set-NetFirewallProfile -All -Enabled True
+          $programs = @((Get-Command node).Source, "$PWD\node_modules\electron\dist\electron.exe", "$env:RUNNER_TEMP\out\limits\bin\claude.exe", "$env:RUNNER_TEMP\out\names\bin\claude.exe")
+          $programs += Get-ChildItem 'C:\Program Files (x86)\Microsoft\Edge\Application','C:\Program Files\Google\Chrome\Application','C:\Program Files\Mozilla Firefox' -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object FullName
+          $programs += "$PWD\node_modules\electron\dist\resources\bin\orca-agent-hook.exe"
+          foreach ($flow in 'sleep','keep','chat','off') { $programs += "$env:RUNNER_TEMP\out\$flow\fixture-runtime\claude.exe" }
+          foreach ($p in $programs) { New-NetFirewallRule -DisplayName "app check" -Direction Outbound -Action Block -Program $p -RemoteAddress '0.0.0.1-126.255.255.255','128.0.0.0-255.255.255.254','2000::/3' | Out-Null }
+          "$($programs.Count) programs may only reach this machine"
+      - name: Exercise independent profiles
+        run: |
+          rc=0
+          for FLOW in chat sleep keep off;do FLOW=$FLOW node "$RUNNER_TEMP/app-check/cross.mjs" || rc=1;done
+          exit "$rc"
+      - name: Check short panes
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/app-check/Probe.fixture.tsx" src/renderer/src/components/status-bar/accounts/
+          node "$RUNNER_TEMP/app-check/check.mjs"
