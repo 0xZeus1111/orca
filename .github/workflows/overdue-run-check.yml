@@ -1,0 +1,48 @@
+name: Overdue run check
+on:
+  push:
+    branches: [overdue-run-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+        part: [1, 2, 3]
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_BUILD_OUTPUT_CACHE: '0'
+      ORCA_TELEMETRY_DISABLED: '1'
+      NEW: a9f22704de705700b8900c10e2fec6cc0121e45d
+      OLD: 5295be1d143c49f3fa2756b27820b05b69a9fdff
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          cp -R overdue-run-check "$RUNNER_TEMP/check"
+          mkdir "$RUNNER_TEMP/results"
+          git fetch --quiet --depth=1 https://github.com/stablyai/orca.git $NEW
+          git checkout -q --detach $NEW
+          test "$(git rev-parse HEAD)" = $NEW
+      - uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: electron
+          cache-pnpm-store: 'false'
+          persist-native-cache: 'false'
+      - name: Prepare builds
+        run: bash "$RUNNER_TEMP/check/build.sh" $OLD $NEW
+      - name: Check scheduled runs
+        run: bash "$RUNNER_TEMP/check/protect.sh" ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/results
+          retention-days: 2
