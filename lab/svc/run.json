@@ -1,1 +1,17 @@
-{"counted":false,"jobs":[{"arch":"x64","round":0,"order":"bun small"},{"arch":"arm64","round":0,"order":"node bun"}]}
+{
+  "counted": true,
+  "jobs": [
+    { "arch": "x64", "round": 1, "order": "node bun small node2" },
+    { "arch": "arm64", "round": 1, "order": "node bun small node2" },
+    { "arch": "x64", "round": 2, "order": "node2 small bun node" },
+    { "arch": "arm64", "round": 2, "order": "node2 small bun node" },
+    { "arch": "x64", "round": 3, "order": "bun node node2 small" },
+    { "arch": "arm64", "round": 3, "order": "bun node node2 small" },
+    { "arch": "x64", "round": 4, "order": "small node2 node bun" },
+    { "arch": "arm64", "round": 4, "order": "small node2 node bun" },
+    { "arch": "x64", "round": 5, "order": "node small bun node2" },
+    { "arch": "arm64", "round": 5, "order": "node small bun node2" },
+    { "arch": "x64", "round": 6, "order": "bun node2 node small" },
+    { "arch": "arm64", "round": 6, "order": "bun node2 node small" }
+  ]
+}
