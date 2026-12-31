@@ -14,6 +14,8 @@ const { LAB, UD, WORK, say, verdict, sh, until, alive, terms, file, got } = m
 const { OLD, NEW } = process.env
 const markers = () => sh(`ls "${UD}/runtime/bun-aot-failures" 2>/dev/null`)
 const shells = () => Object.values(terms).map((x) => x.pid)
+/** The service lists the login process above each shell. */
+const above = (name) => Number(got(name).split(' ')[1])
 const project = () => m.cli(['repo', 'add', '--path', WORK, '--json'])
 async function on(runtime, why) {
   const d = await m.only(runtime)
@@ -132,9 +134,8 @@ async function services(then) {
           )
         })
       const [control, hello] = await link('control')
-      if (then) {
-        await link('stream')
-      }
+      // Without it the service answers no question about chats.
+      await link('stream')
       let n = 0
       const ask = (type, payload) =>
         new Promise((ok) => {
@@ -145,13 +146,14 @@ async function services(then) {
           control.write(`${JSON.stringify({ id, type, payload })}\n`)
         })
       const list = await ask('listSessions')
-      const relays = (await ask('relayList', {})).relays ?? []
+      const chatList = await ask('relayList', {})
+      const relays = chatList.relays ?? []
       found.push({
         v,
         pid: hello.daemonIdentity?.pid,
         shells: (list.sessions ?? []).filter((x) => x.isAlive).map((x) => x.pid),
         relays: relays.map((x) => ({ id: x.relayId, pid: x.pid, ended: Boolean(x.exit) })),
-        ...(list.error && { error: list.error })
+        ...((!list.sessions || !chatList.relays) && { error: JSON.stringify([list, chatList]) })
       })
       await then?.(ask, found.at(-1))
     } catch (e) {
@@ -288,7 +290,7 @@ async function hourly(kind, how) {
     )
     const home = held.filter((x) => x.shells?.length)
     const beside = d.filter((x) => x.pid !== home[0]?.pid)
-    const wantedShells = [...shells(), loop.pid]
+    const wantedShells = [...Object.keys(terms), 'loop'].map(above)
     verdict(
       home.length === 1 && wantedShells.every((p) => home[0].shells.includes(p)),
       `${why}: one service has all the terminals`,
@@ -326,7 +328,7 @@ async function hourly(kind, how) {
   const opensNew = async (name, why) => {
     await m.term(name)
     const held = await services()
-    const at = held.find((x) => x.shells?.includes(terms[name]?.pid))
+    const at = held.find((x) => x.shells?.includes(above(name)))
     verdict(
       at && at.pid === service?.pid && service.version === NEW.replace(/.*hourly\./, ''),
       `${why}: a new terminal opens on the new version's service`,
