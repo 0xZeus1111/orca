@@ -7,6 +7,7 @@ import {
   createWorktreePreparationLockReason
 } from '#shared/worktree/creation/create-preparation'
 import { gitExecFileAsync } from '../../command-runner/git-exec-file'
+import { WORKTREE_PREPARATION_NO_HOOKS_ARGS } from './worktree-preparation-add'
 import { runWithGitReadCacheInvalidation } from '../../source-control/git-read-cache-invalidation'
 import { bumpPreparationWorktreeScanGeneration } from '../catalog/worktree-scan-cache'
 import {
@@ -185,6 +186,7 @@ export function ensureCowTemplateForRepo(
             // Match `git worktree add`, which always invokes `reset --hard --no-recurse-submodules`.
             await gitExecFileAsync(
               [
+                ...WORKTREE_PREPARATION_NO_HOOKS_ARGS,
                 ...TEMPLATE_CLEAN_INDEX_GIT_ARGS,
                 ...workers,
                 'reset',

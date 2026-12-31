@@ -86,19 +86,24 @@ async function scanClaudeAtRest(
         return { commands: undefined, fromAgent: false }
       }
       admitted()
+      const probed = await deps.probe({
+        cwd,
+        accountHomePath: account,
+        isCurrent,
+        signal,
+        // Older clients list every chat they show; only an opened menu needs the prompts.
+        mayContactMcpServers: () => demand.independent,
+        listedEarly,
+        ...(discovery ? { discovery: (launch: ClaudeCliLaunch) => discovery(record, launch) } : {})
+      })
+      // The probe uses --setting-sources=user so untrusted repo settings never run; merge workspace commands statically.
+      const workspaceCommands = await scanClaudeCommandFolders(
+        [join(cwd, '.claude', 'commands')],
+        signal
+      ).catch(() => [])
+      const seen = new Set(probed.map((command) => command.name))
       return {
-        commands: await deps.probe({
-          cwd,
-          accountHomePath: account,
-          isCurrent,
-          signal,
-          // Older clients list every chat they show; only an opened menu needs the prompts.
-          mayContactMcpServers: () => demand.independent,
-          listedEarly,
-          ...(discovery
-            ? { discovery: (launch: ClaudeCliLaunch) => discovery(record, launch) }
-            : {})
-        }),
+        commands: [...probed, ...workspaceCommands.filter((command) => !seen.has(command.name))],
         fromAgent: true
       }
     } catch (error) {
